@@ -174,7 +174,8 @@ def exclui(c, usuario, tid):
 # A cada 30 min (:00 e :30, 8h–22h de Brasília) manda pro WhatsApp do dono as tarefas
 # que estão em "A fazer". Sem tarefa em "A fazer", não manda nada. O último horário
 # enviado fica gravado no banco, então reiniciar o container não repete o aviso.
-LEMBRETE = {"Lucas": "5511965749173"}
+# 17/12/2026: desligado a pedido do Lucas (o lembrete já roda em outro lugar). Para religar: {"Lucas": "5511965749173"}
+LEMBRETE = {}
 LEMBRETE_HORAS = (8, 22)   # das 8h às 22h (inclui o envio das 22h00)
 
 
