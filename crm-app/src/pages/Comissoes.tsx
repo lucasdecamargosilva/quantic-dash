@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { Fragment, useEffect, useMemo, useState, type FormEvent } from "react";
 
 type Situacao = "a_receber" | "paga";
 type Item = {
@@ -6,7 +6,9 @@ type Item = {
   mensalidade_centavos: number; comissao_centavos: number; fechado_em: string;
   cliente_pagou_em: string | null; comissao_paga_em: string | null; situacao: Situacao;
   loja_situacao?: LojaSit | null; loja_vencimento?: string | null;
+  recorrencias?: Rec[];
 };
+type Rec = { parcela: number; data: string; valor_centavos: number; pct: number | string; comissao_centavos: number; paga: boolean };
 type LojaSit = "ativo" | "vencido" | "pausado" | "teste" | "inativo";
 type Mov = { id?: number; data: string; tipo: string; descricao: string; entrada_centavos: number; saida_centavos: number; saldo_centavos: number };
 type Resp = { pct: number; canEdit: boolean; usuario: string; itens: Item[]; totais: Record<Situacao, number> & { adiantado?: number; saldo?: number }; extrato?: Mov[] };
@@ -95,8 +97,10 @@ export default function Comissoes() {
   }
 
   const responsaveis = useMemo(() => [...new Set((d?.itens || []).map(i => i.responsavel || "Sem responsável"))], [d]);
-  const itens = (d?.itens || []).filter(i => (!resp || (i.responsavel || "Sem responsável") === resp) && (!sit || i.situacao === sit));
-  const tot = itens.reduce((a, i) => { a[i.situacao] += i.comissao_centavos; return a; }, { a_receber: 0, paga: 0 } as Record<Situacao, number>);
+  // 2ª mensalidade em diante: respeita o filtro A receber / Paga por parcela, não pelo cliente.
+  const recs = (i: Item) => (i.recorrencias || []).filter(x => !sit || (x.paga ? "paga" : "a_receber") === sit);
+  const itens = (d?.itens || []).filter(i => (!resp || (i.responsavel || "Sem responsável") === resp) && (!sit || i.situacao === sit || recs(i).length > 0));
+  const tot = itens.reduce((a, i) => { a[i.situacao] += i.comissao_centavos; (i.recorrencias || []).forEach(x => { a[x.paga ? "paga" : "a_receber"] += x.comissao_centavos; }); return a; }, { a_receber: 0, paga: 0 } as Record<Situacao, number>);
 
   return (
     <div className="mx-auto max-w-6xl space-y-6 p-4 sm:p-6">
@@ -104,7 +108,7 @@ export default function Comissoes() {
         <div>
           <h1 className="text-2xl font-semibold text-bright">Comissões</h1>
           <p className="mt-1 text-sm text-muted">
-            {d ? `${d.pct}% sobre a 1ª mensalidade — só clientes que já pagaram.` : "Comissão do comercial por cliente que já pagou."}
+            {d ? `${d.pct}% sobre a 1ª mensalidade e 10% nas seguintes, nas lojas com recorrência. Só o que o cliente já pagou.` : "Comissão do comercial por cliente que já pagou."}
             {d && " Mostrando as comissões da Dione."}
           </p>
         </div>
@@ -163,7 +167,8 @@ export default function Comissoes() {
             </thead>
             <tbody>
               {itens.map(i => (
-                <tr key={i.chatid} className="border-b border-edge-subtle last:border-0">
+                <Fragment key={i.chatid}>
+                {(!sit || i.situacao === sit) && <tr className="border-b border-edge-subtle last:border-0">
                   <td className="px-4 py-3"><strong className="block text-bright">{i.cliente}</strong><small className="text-dim">{i.fone}</small></td>
                   {d?.canEdit && <td className="px-4 py-3 text-muted">{i.responsavel || "Sem responsável"}</td>}
                   <td className="px-4 py-3">
@@ -195,7 +200,24 @@ export default function Comissoes() {
                       </div>
                     </td>
                   )}
-                </tr>
+                </tr>}
+                {recs(i).map(x => (
+                  <tr key={i.chatid + x.parcela} className="border-b border-edge-subtle last:border-0">
+                    <td className="px-4 py-3"><strong className="block text-bright">{i.cliente}</strong><small className="text-dim">{x.parcela}ª mensalidade · recorrência</small></td>
+                    {d?.canEdit && <td className="px-4 py-3 text-muted">{i.responsavel || "Sem responsável"}</td>}
+                    <td className="px-4 py-3 text-dim">—</td>
+                    <td className="px-4 py-3">{i.plano}</td>
+                    <td className="px-4 py-3 text-right tabular-nums">{brl(x.valor_centavos)}</td>
+                    <td className="px-4 py-3 text-right font-semibold tabular-nums text-bright">{brl(x.comissao_centavos)}<small className="block font-normal text-dim">{Number(x.pct)}%</small></td>
+                    <td className="px-4 py-3 text-muted">—</td>
+                    <td className="px-4 py-3">
+                      <span className={`inline-block rounded-md px-2 py-1 text-xs font-medium ${SIT[x.paga ? "paga" : "a_receber"].cls}`}>{SIT[x.paga ? "paga" : "a_receber"].label}</span>
+                      <small className="mt-1 block text-dim">cliente pagou {data(x.data + "T12:00:00-03:00")}</small>
+                    </td>
+                    {d?.canEdit && <td className="px-4 py-3" />}
+                  </tr>
+                ))}
+                </Fragment>
               ))}
             </tbody>
           </table>}

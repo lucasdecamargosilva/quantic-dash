@@ -1292,6 +1292,14 @@ def _situacao_lojas():
         return {}
 
 
+def _recorrencias(loja):
+    """2ª mensalidade em diante já paga pelo cliente (Dione, 22/12/2026). Vem pronta da RPC
+    crm_comissoes_lojas (comissoes_afiliados): só loja com recorrência combinada, já com o % certo."""
+    return [{"parcela": int(x["parcela"]), "data": x["data"], "valor_centavos": int(x["valor_centavos"]),
+             "pct": x["pct"], "comissao_centavos": int(x["comissao_centavos"]), "paga": bool(x["paga"])}
+            for x in ((loja or {}).get("recorrencias") or [])]
+
+
 def comissoes(usuario):
     """Comissão do comercial por cliente que JÁ PAGOU (plano em planos_fechados +
     cliente_pagou_em marcado). Plano fechado sem pagamento não aparece (regra do
@@ -1336,7 +1344,10 @@ def comissoes(usuario):
                       "fechado_em": r["fechado_em"], "cliente_pagou_em": r["cliente_pagou_em"],
                       "comissao_paga_em": r["comissao_paga_em"], "situacao": situacao,
                       "loja_situacao": (sit_lojas.get(r["chatid"]) or {}).get("situacao"),
-                      "loja_vencimento": (sit_lojas.get(r["chatid"]) or {}).get("vencimento")})
+                      "loja_vencimento": (sit_lojas.get(r["chatid"]) or {}).get("vencimento"),
+                      "recorrencias": _recorrencias(sit_lojas.get(r["chatid"]))})
+        for x in itens[-1]["recorrencias"]:
+            totais["paga" if x["paga"] else "a_receber"] += x["comissao_centavos"]
     # Fluxo de caixa (Lucas, 26/11): entra a comissão quando o cliente paga; saem os
     # pagamentos de comissão e os adiantamentos lançados à mão. Saldo = o que falta pagar.
     lanc = []
@@ -1348,6 +1359,13 @@ def comissoes(usuario):
             if i["comissao_paga_em"]:
                 movs.append({"data": i["comissao_paga_em"], "tipo": "comissao_paga", "descricao": "Comissão paga · " + i["cliente"],
                              "entrada_centavos": 0, "saida_centavos": i["comissao_centavos"]})
+            for x in i["recorrencias"]:
+                rot = f'{x["parcela"]}ª mensalidade · ' + i["cliente"]
+                movs.append({"data": x["data"] + "T12:00:00-03:00", "tipo": "comissao", "descricao": "Comissão · " + rot,
+                             "entrada_centavos": x["comissao_centavos"], "saida_centavos": 0})
+                if x["paga"]:
+                    movs.append({"data": x["data"] + "T12:00:00-03:00", "tipo": "comissao_paga", "descricao": "Comissão paga · " + rot,
+                                 "entrada_centavos": 0, "saida_centavos": x["comissao_centavos"]})
         for r in c.execute("SELECT id, data, tipo, valor_centavos, descricao FROM comissoes_lancamentos ORDER BY data, id"):
             lanc.append(dict(r))
             rotulo = {"adiantamento": "Adiantamento", "pagamento": "Pagamento"}.get(r["tipo"], "Lançamento")
